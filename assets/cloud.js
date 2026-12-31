@@ -26,8 +26,12 @@
       .cloud-screen .field{margin:14px 0}.cloud-screen .field input{font-size:16px}
       .cloud-screen .cloud-actions{display:flex;gap:9px;margin-top:18px}.cloud-screen .cloud-actions button{flex:1}
       .cloud-status{font-size:12px;min-height:18px;margin-top:12px;color:var(--muted)}
-      .cloud-user{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted)}
-      .cloud-user button{padding:6px 9px;font-size:11px}
+      .cloud-user{position:relative;display:flex;align-items:center}
+      .cloud-account-trigger{width:38px;height:38px;border-radius:12px;background:var(--panel2);border:1px solid #39414b;color:var(--text);display:grid;place-items:center;font-size:19px}
+      .cloud-account-menu{position:absolute;right:0;top:46px;z-index:12;min-width:210px;padding:10px;background:#171c22;border:1px solid #39414b;border-radius:12px;box-shadow:0 12px 30px #0009}
+      .cloud-account-email{font-size:12px;color:var(--muted);padding:5px 7px 10px;overflow-wrap:anywhere;border-bottom:1px solid #303740;margin-bottom:8px}
+      .cloud-account-menu button{width:100%;text-align:left;padding:9px 10px;font-size:12px;border-radius:8px;background:transparent;color:var(--text)}
+      .cloud-account-menu button:hover{background:#252c34}
       .cloud-sync{font-size:10px;color:var(--muted);margin-left:8px}
       .cloud-hidden{display:none!important}
     `;
@@ -140,12 +144,27 @@
     const header = document.querySelector('.top');
     if (!header || document.querySelector('#cloud-user')) return;
     const identity = el('div',{id:'cloud-user',class:'cloud-user'});
-    const address = user.email || 'Signed in';
-    identity.append(el('span',{text:address}),el('button',{class:'btn secondary',text:'Sign out'}));
-    identity.querySelector('button').addEventListener('click',async()=>{
+    const trigger = el('button',{class:'cloud-account-trigger',type:'button','aria-label':'Account menu','aria-expanded':'false',text:'♙'});
+    const menu = el('div',{class:'cloud-account-menu cloud-hidden'});
+    const address = el('div',{class:'cloud-account-email',text:user.email || 'Signed in'});
+    const signOut = el('button',{type:'button',text:'Sign out'});
+    menu.append(address,signOut);
+    trigger.addEventListener('click',()=>{
+      const open=menu.classList.toggle('cloud-hidden')===false;
+      trigger.setAttribute('aria-expanded',String(open));
+    });
+    signOut.addEventListener('click',async()=>{
+      signOut.disabled=true;
       await supabase.auth.signOut();
       location.reload();
     });
+    document.addEventListener('click',event=>{
+      if(!identity.contains(event.target)){
+        menu.classList.add('cloud-hidden');
+        trigger.setAttribute('aria-expanded','false');
+      }
+    });
+    identity.append(trigger,menu);
     header.append(identity);
   }
 
