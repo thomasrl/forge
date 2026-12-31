@@ -144,7 +144,7 @@
     const header = document.querySelector('.top');
     if (!header || document.querySelector('#cloud-user')) return;
     const identity = el('div',{id:'cloud-user',class:'cloud-user'});
-    const trigger = el('button',{class:'cloud-account-trigger',type:'button','aria-label':'Account menu','aria-expanded':'false',text:'♙'});
+    const trigger = el('button',{class:'cloud-account-trigger',type:'button','aria-label':'Account menu','aria-expanded':'false',text:'👤'});
     const menu = el('div',{class:'cloud-account-menu cloud-hidden'});
     const address = el('div',{class:'cloud-account-email',text:user.email || 'Signed in'});
     const signOut = el('button',{type:'button',text:'Sign out'});
