@@ -178,9 +178,13 @@
     const trigger = el('button',{class:'cloud-account-trigger',type:'button','aria-label':'Account menu','aria-expanded':'false',text:'♙'});
     trigger.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c.7-3.5 3.1-5.3 7-5.3s6.3 1.8 7 5.3"></path></svg>';
     const menu = el('div',{class:'cloud-account-menu cloud-hidden'});
-    const address = el('div',{class:'cloud-account-email',text:user.email || 'Signed in'});\n    const account = el('button',{type:'button',text:'Account'});\n    const myExercises = el('button',{type:'button',text:'My Exercises'});
+    const address = el('div',{class:'cloud-account-email',text:user.email || 'Signed in'});
+    const account = el('button',{type:'button',text:'Account'});
+    const myExercises = el('button',{type:'button',text:'My Exercises'});
     const signOut = el('button',{type:'button',text:'Sign out'});
-    menu.append(address,account,myExercises,signOut);\n    account.addEventListener('click',()=>{menu.classList.add('cloud-hidden');trigger.setAttribute('aria-expanded','false');window.dispatchEvent(new CustomEvent('forge-account-open'));});\n    myExercises.addEventListener('click',()=>{menu.classList.add('cloud-hidden');trigger.setAttribute('aria-expanded','false');window.dispatchEvent(new CustomEvent('forge-my-exercises-open'));});
+    menu.append(address,account,myExercises,signOut);
+    account.addEventListener('click',()=>{menu.classList.add('cloud-hidden');trigger.setAttribute('aria-expanded','false');window.dispatchEvent(new CustomEvent('forge-account-open'));});
+    myExercises.addEventListener('click',()=>{menu.classList.add('cloud-hidden');trigger.setAttribute('aria-expanded','false');window.dispatchEvent(new CustomEvent('forge-my-exercises-open'));});
     trigger.addEventListener('click',()=>{
       const open=menu.classList.toggle('cloud-hidden')===false;
       trigger.setAttribute('aria-expanded',String(open));
@@ -239,7 +243,12 @@
     await saveCloud(session.user, appData);
     setLocalData(appData);
   };
-  window.forgeLoadExercises = async function() { const {data:{user},error}=await supabase.auth.getUser(); if(error||!user) throw error||new Error('Sign in required'); return loadExerciseData(user); };\n  window.forgeCreateCustomExercise = createCustomExercise;\n  window.forgeUpdateCustomExercise = updateCustomExercise;\n  window.forgeDeleteCustomExercise = deleteCustomExercise;\n  window.forgeUpdateAccount = updateAccount;\n  window.forgeCloudUser = async function() {
+  window.forgeLoadExercises = async function() { const {data:{user},error}=await supabase.auth.getUser(); if(error||!user) throw error||new Error('Sign in required'); return loadExerciseData(user); };
+  window.forgeCreateCustomExercise = createCustomExercise;
+  window.forgeUpdateCustomExercise = updateCustomExercise;
+  window.forgeDeleteCustomExercise = deleteCustomExercise;
+  window.forgeUpdateAccount = updateAccount;
+  window.forgeCloudUser = async function() {
     const {data:{user}} = await supabase.auth.getUser();
     return user;
   };
