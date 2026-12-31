@@ -62,6 +62,37 @@
     if (error) throw error;
   }
 
+  async function loadExerciseData(user) {
+    const [managed, custom] = await Promise.all([
+      supabase.from('exercise_catalog').select('id,name,category,primary_muscles,secondary_muscles').order('category').order('name'),
+      supabase.from('user_exercises').select('id,name,primary_muscles,secondary_muscles').eq('user_id',user.id).order('name')
+    ]);
+    if (managed.error) throw managed.error;
+    if (custom.error) throw custom.error;
+    return { managed: managed.data || [], custom: custom.data || [] };
+  }
+  async function createCustomExercise(payload) {
+    const {data:{user},error:userError}=await supabase.auth.getUser();
+    if(userError||!user) throw userError||new Error('Sign in to save custom exercises.');
+    const {data,error}=await supabase.from('user_exercises').insert({user_id:user.id,name:payload.name,primary_muscles:payload.primaryMuscles||[],secondary_muscles:payload.secondaryMuscles||[]}).select().single();
+    if(error) throw error; return data;
+  }
+  async function updateCustomExercise(id,payload) {
+    const {data,error}=await supabase.from('user_exercises').update({name:payload.name,primary_muscles:payload.primaryMuscles||[],secondary_muscles:payload.secondaryMuscles||[],updated_at:new Date().toISOString()}).eq('id',id).select().single();
+    if(error) throw error; return data;
+  }
+  async function deleteCustomExercise(id) {
+    const {error}=await supabase.from('user_exercises').delete().eq('id',id);
+    if(error) throw error;
+  }
+  async function updateAccount(payload) {
+    const updates={};
+    if(payload.name!==undefined) updates.data={...(await supabase.auth.getUser()).data.user?.user_metadata,name:payload.name};
+    if(payload.password) updates.password=payload.password;
+    const {data,error}=await supabase.auth.updateUser(updates);
+    if(error) throw error; return data.user;
+  }
+
   function ensureFourDayProgram(appData) {
     if (!validAppData(appData)) return false;
     if (appData.programs.some(p => p.name === '4-Day Split')) return false;
@@ -147,9 +178,9 @@
     const trigger = el('button',{class:'cloud-account-trigger',type:'button','aria-label':'Account menu','aria-expanded':'false',text:'♙'});
     trigger.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c.7-3.5 3.1-5.3 7-5.3s6.3 1.8 7 5.3"></path></svg>';
     const menu = el('div',{class:'cloud-account-menu cloud-hidden'});
-    const address = el('div',{class:'cloud-account-email',text:user.email || 'Signed in'});
+    const address = el('div',{class:'cloud-account-email',text:user.email || 'Signed in'});\n    const account = el('button',{type:'button',text:'Account'});\n    const myExercises = el('button',{type:'button',text:'My Exercises'});
     const signOut = el('button',{type:'button',text:'Sign out'});
-    menu.append(address,signOut);
+    menu.append(address,account,myExercises,signOut);\n    account.addEventListener('click',()=>{menu.classList.add('cloud-hidden');trigger.setAttribute('aria-expanded','false');window.dispatchEvent(new CustomEvent('forge-account-open'));});\n    myExercises.addEventListener('click',()=>{menu.classList.add('cloud-hidden');trigger.setAttribute('aria-expanded','false');window.dispatchEvent(new CustomEvent('forge-my-exercises-open'));});
     trigger.addEventListener('click',()=>{
       const open=menu.classList.toggle('cloud-hidden')===false;
       trigger.setAttribute('aria-expanded',String(open));
@@ -208,7 +239,7 @@
     await saveCloud(session.user, appData);
     setLocalData(appData);
   };
-  window.forgeCloudUser = async function() {
+  window.forgeLoadExercises = async function() { const {data:{user},error}=await supabase.auth.getUser(); if(error||!user) throw error||new Error('Sign in required'); return loadExerciseData(user); };\n  window.forgeCreateCustomExercise = createCustomExercise;\n  window.forgeUpdateCustomExercise = updateCustomExercise;\n  window.forgeDeleteCustomExercise = deleteCustomExercise;\n  window.forgeUpdateAccount = updateAccount;\n  window.forgeCloudUser = async function() {
     const {data:{user}} = await supabase.auth.getUser();
     return user;
   };
