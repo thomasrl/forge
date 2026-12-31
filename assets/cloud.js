@@ -184,7 +184,7 @@
     const signOut = el('button',{type:'button',text:'Sign out'});
     menu.append(address,account,myExercises,signOut);
     account.addEventListener('click',()=>{menu.classList.add('cloud-hidden');trigger.setAttribute('aria-expanded','false');window.dispatchEvent(new CustomEvent('forge-account-open'));});
-    myExercises.addEventListener('click',()=>{menu.classList.add('cloud-hidden');trigger.setAttribute('aria-expanded','false');window.dispatchEvent(new CustomEvent('forge-my-exercises-open'));});
+    myExercises.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();menu.classList.add('cloud-hidden');trigger.setAttribute('aria-expanded','false');if(typeof window.forgeNavigateMyExercises==='function')window.forgeNavigateMyExercises();else window.dispatchEvent(new CustomEvent('forge-my-exercises-open'));});
     trigger.addEventListener('click',()=>{
       const open=menu.classList.toggle('cloud-hidden')===false;
       trigger.setAttribute('aria-expanded',String(open));
