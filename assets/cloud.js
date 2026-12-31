@@ -1,0 +1,179 @@
+/* FORGE Cloud Sync — Supabase Auth + per-user JSONB backup */
+(() => {
+  const SUPABASE_URL = 'https://qsrvwhffgmkdarixdfsv.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_6cGFWOe0xSpxlnYneRddDA_WCPcY1Ql';
+  const LEGACY_KEY = 'forge-v1';
+  const CLOUD_KEY = 'forge-v1-cloud-cache';
+  const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  let busy = false;
+
+  const el = (tag, attrs = {}, children = []) => {
+    const n = document.createElement(tag);
+    Object.entries(attrs).forEach(([k,v]) => k === 'text' ? n.textContent = v : n.setAttribute(k,v));
+    children.forEach(c => n.append(c));
+    return n;
+  };
+  const showMessage = (node, msg, bad = false) => {
+    node.textContent = msg;
+    node.style.color = bad ? '#ff9b8f' : 'var(--muted)';
+  };
+
+  function mountStyles() {
+    const style = el('style');
+    style.textContent = `
+      .cloud-screen{max-width:440px;margin:34px auto;padding:24px;background:var(--panel);border:1px solid var(--line);border-radius:18px}
+      .cloud-screen h1{margin:0 0 8px;font-size:26px}.cloud-screen p{color:var(--muted);font-size:13px;line-height:1.5}
+      .cloud-screen .field{margin:14px 0}.cloud-screen .field input{font-size:16px}
+      .cloud-screen .cloud-actions{display:flex;gap:9px;margin-top:18px}.cloud-screen .cloud-actions button{flex:1}
+      .cloud-status{font-size:12px;min-height:18px;margin-top:12px;color:var(--muted)}
+      .cloud-user{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted)}
+      .cloud-user button{padding:6px 9px;font-size:11px}
+      .cloud-sync{font-size:10px;color:var(--muted);margin-left:8px}
+      .cloud-hidden{display:none!important}
+    `;
+    document.head.append(style);
+  }
+
+  function getLocalData() {
+    try { return JSON.parse(localStorage.getItem(LEGACY_KEY) || 'null'); }
+    catch { return null; }
+  }
+  function setLocalData(data) {
+    localStorage.setItem(LEGACY_KEY, JSON.stringify(data));
+    localStorage.setItem(CLOUD_KEY, JSON.stringify(data));
+  }
+  function validAppData(data) {
+    return data && Array.isArray(data.programs) && Array.isArray(data.history);
+  }
+
+  async function loadCloud(user) {
+    const { data, error } = await supabase.from('forge_user_data').select('app_data,updated_at').eq('user_id', user.id).maybeSingle();
+    if (error) throw error;
+    return data;
+  }
+  async function saveCloud(user, appData) {
+    const { error } = await supabase.from('forge_user_data').upsert({
+      user_id: user.id, app_data: appData, updated_at: new Date().toISOString()
+    }, { onConflict: 'user_id' });
+    if (error) throw error;
+  }
+
+  async function resolveInitialData(user) {
+    const local = getLocalData();
+    const cloud = await loadCloud(user);
+    if (cloud && validAppData(cloud.app_data)) {
+      // If a cloud record already exists, use it as the authoritative copy.
+      setLocalData(cloud.app_data);
+      return cloud.app_data;
+    }
+    if (validAppData(local)) {
+      await saveCloud(user, local);
+      setLocalData(local);
+      return local;
+    }
+    const fresh = { programs: [], history: [], active: null };
+    await saveCloud(user, fresh);
+    setLocalData(fresh);
+    return fresh;
+  }
+
+  function authScreen() {
+    const host = document.querySelector('.app');
+    host.classList.add('cloud-hidden');
+    document.querySelector('.bottom')?.classList.add('cloud-hidden');
+    let panel = document.querySelector('#cloud-auth');
+    if (!panel) {
+      panel = el('section', {id:'cloud-auth', class:'cloud-screen'});
+      const h = el('h1', {text:'Welcome to FORGE'});
+      const intro = el('p', {text:'Sign in to sync your programs and workout history across devices.'});
+      const email = el('input', {id:'cloud-email',type:'email',placeholder:'Email address',autocomplete:'email',required:'true'});
+      const password = el('input', {id:'cloud-password',type:'password',placeholder:'Password (at least 8 characters)',autocomplete:'current-password',required:'true'});
+      const message = el('div', {id:'cloud-message',class:'cloud-status',role:'status'});
+      const actions = el('div', {class:'cloud-actions'});
+      const signIn = el('button', {class:'btn',text:'Sign in'});
+      const signUp = el('button', {class:'btn secondary',text:'Create account'});
+      signIn.addEventListener('click', async () => {
+        if (busy) return; busy = true; signIn.disabled = signUp.disabled = true;
+        try {
+          const {error} = await supabase.auth.signInWithPassword({email:email.value.trim(),password:password.value});
+          if (error) throw error;
+          showMessage(message,'Signed in. Loading your training data…');
+        } catch(e) { showMessage(message,e.message || 'Unable to sign in.',true); }
+        finally { busy = false; signIn.disabled = signUp.disabled = false; }
+      });
+      signUp.addEventListener('click', async () => {
+        if (busy) return; busy = true; signIn.disabled = signUp.disabled = true;
+        try {
+          const {data,error} = await supabase.auth.signUp({email:email.value.trim(),password:password.value});
+          if (error) throw error;
+          if (data.session) showMessage(message,'Account created. Loading FORGE…');
+          else showMessage(message,'Check your email to confirm your account, then return here to sign in.');
+        } catch(e) { showMessage(message,e.message || 'Unable to create account.',true); }
+        finally { busy = false; signIn.disabled = signUp.disabled = false; }
+      });
+      actions.append(signIn,signUp);
+      panel.append(h,intro,el('div',{class:'field'},[el('label',{for:'cloud-email',text:'EMAIL'}),email]),el('div',{class:'field'},[el('label',{for:'cloud-password',text:'PASSWORD'}),password]),actions,message);
+      document.body.append(panel);
+    }
+    panel.classList.remove('cloud-hidden');
+  }
+
+  function showSignedIn(user) {
+    const header = document.querySelector('.top');
+    if (!header || document.querySelector('#cloud-user')) return;
+    const identity = el('div',{id:'cloud-user',class:'cloud-user'});
+    const address = user.email || 'Signed in';
+    identity.append(el('span',{text:address}),el('button',{class:'btn secondary',text:'Sign out'}));
+    identity.querySelector('button').addEventListener('click',async()=>{
+      await supabase.auth.signOut();
+      location.reload();
+    });
+    header.append(identity);
+  }
+
+  async function initialize() {
+    mountStyles();
+    authScreen();
+    supabase.auth.onAuthStateChange(async (_event, session) => {
+      if (!session?.user) { authScreen(); return; }
+      try {
+        const appData = await resolveInitialData(session.user);
+        window.dispatchEvent(new CustomEvent('forge-cloud-ready',{detail:{appData,user:session.user}}));
+        document.querySelector('#cloud-auth')?.remove();
+        document.querySelector('.app')?.classList.remove('cloud-hidden');
+        document.querySelector('.bottom')?.classList.remove('cloud-hidden');
+        showSignedIn(session.user);
+      } catch(e) {
+        const message = document.querySelector('#cloud-message');
+        if (message) showMessage(message,`Cloud connection failed: ${e.message}`,true);
+      }
+    });
+    const {data:{session}} = await supabase.auth.getSession();
+    if (session?.user) {
+      try {
+        const appData = await resolveInitialData(session.user);
+        window.dispatchEvent(new CustomEvent('forge-cloud-ready',{detail:{appData,user:session.user}}));
+        document.querySelector('#cloud-auth')?.remove();
+        document.querySelector('.app')?.classList.remove('cloud-hidden');
+        document.querySelector('.bottom')?.classList.remove('cloud-hidden');
+        showSignedIn(session.user);
+      } catch(e) {
+        showMessage(document.querySelector('#cloud-message'),`Cloud connection failed: ${e.message}`,true);
+      }
+    }
+  }
+
+  // App asks for an explicit flush when a durable mutation occurs.
+  window.forgeCloudSave = async function(appData) {
+    const {data:{session}} = await supabase.auth.getSession();
+    if (!session?.user) throw new Error('Sign in to save your FORGE data.');
+    await saveCloud(session.user, appData);
+    setLocalData(appData);
+  };
+  window.forgeCloudUser = async function() {
+    const {data:{user}} = await supabase.auth.getUser();
+    return user;
+  };
+
+  initialize();
+})();
