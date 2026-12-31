@@ -144,7 +144,8 @@
     const header = document.querySelector('.top');
     if (!header || document.querySelector('#cloud-user')) return;
     const identity = el('div',{id:'cloud-user',class:'cloud-user'});
-    const trigger = el('button',{class:'cloud-account-trigger',type:'button','aria-label':'Account menu','aria-expanded':'false',text:'👤'});
+    const trigger = el('button',{class:'cloud-account-trigger',type:'button','aria-label':'Account menu','aria-expanded':'false',text:'♙'});
+    trigger.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c.7-3.5 3.1-5.3 7-5.3s6.3 1.8 7 5.3"></path></svg>';
     const menu = el('div',{class:'cloud-account-menu cloud-hidden'});
     const address = el('div',{class:'cloud-account-email',text:user.email || 'Signed in'});
     const signOut = el('button',{type:'button',text:'Sign out'});
