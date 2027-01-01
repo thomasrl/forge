@@ -242,12 +242,13 @@
       panel = el('section', {id:'cloud-auth', class:'cloud-screen'});
       const h = el('h1', {text:'Welcome to FORGE'});
       const intro = el('p', {text:'Sign in to sync your programs and workout history across devices.'});
-      const email = el('input', {id:'cloud-email',type:'email',placeholder:'Email address',autocomplete:'email',required:'true'});
-      const password = el('input', {id:'cloud-password',type:'password',placeholder:'Password (at least 8 characters)',autocomplete:'current-password',required:'true'});
+      const form = el('form', {id:'cloud-auth-form',autocomplete:'on'});
+      const email = el('input', {id:'cloud-email',name:'username',type:'email',placeholder:'Email address',autocomplete:'username',autocapitalize:'none',spellcheck:'false',required:'true'});
+      const password = el('input', {id:'cloud-password',name:'password',type:'password',placeholder:'Password (at least 8 characters)',autocomplete:'current-password',required:'true'});
       const message = el('div', {id:'cloud-message',class:'cloud-status',role:'status'});
       const actions = el('div', {class:'cloud-actions'});
-      const signIn = el('button', {class:'btn',text:'Sign in'});
-      const signUp = el('button', {class:'btn secondary',text:'Create account'});
+      const signIn = el('button', {class:'btn',type:'submit',text:'Sign in'});
+      const signUp = el('button', {class:'btn secondary',type:'button',text:'Create account'});
       signIn.addEventListener('click', async () => {
         if (busy) return; busy = true; signIn.disabled = signUp.disabled = true;
         try {
@@ -268,7 +269,9 @@
         finally { busy = false; signIn.disabled = signUp.disabled = false; }
       });
       actions.append(signIn,signUp);
-      panel.append(h,intro,el('div',{class:'field'},[el('label',{for:'cloud-email',text:'EMAIL'}),email]),el('div',{class:'field'},[el('label',{for:'cloud-password',text:'PASSWORD'}),password]),actions,message);
+      form.append(el('div',{class:'field'},[el('label',{for:'cloud-email',text:'EMAIL'}),email]),el('div',{class:'field'},[el('label',{for:'cloud-password',text:'PASSWORD'}),password]),actions);
+      form.addEventListener('submit',event=>{event.preventDefault();signIn.click()});
+      panel.append(h,intro,form,message);
       document.body.append(panel);
     }
     panel.classList.remove('cloud-hidden');
