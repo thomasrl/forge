@@ -62,62 +62,24 @@
     if (error) throw error;
   }
 
-  async function getFocusGroupLookup() {
-    const {data,error}=await supabase.from('focus_groups').select('id,name').eq('is_active',true).order('sort_order').order('name');
-    if(error) throw error;
-    const rows=data||[];
-    return {
-      byName:new Map(rows.map(row=>[row.name,row.id])),
-      byId:new Map(rows.map(row=>[row.id,row.name]))
-    };
-  }
-  function focusNamesToIds(names, lookup) {
-    return (Array.isArray(names)?names:[]).map(name=>{
-      const id=lookup.byName.get(name);
-      if(!id) throw new Error('Unknown focus group: '+name);
-      return id;
-    });
-  }
-  function exerciseWithFocusNames(row, lookup) {
-    return {
-      ...row,
-      primary_muscles:(row.primary_focus_group_ids||[]).map(id=>lookup.byId.get(id)).filter(Boolean),
-      secondary_muscles:(row.secondary_focus_group_ids||[]).map(id=>lookup.byId.get(id)).filter(Boolean)
-    };
-  }
   async function loadExerciseData(user) {
-    const [managed, custom, focusGroups] = await Promise.all([
-      supabase.from('exercise_catalog').select('id,name,category,primary_focus_group_ids,secondary_focus_group_ids,movement_pattern,stability,execution,exercise_type,equipment').order('category').order('name'),
-      supabase.from('user_exercises').select('id,name,primary_focus_group_ids,secondary_focus_group_ids,archived_at').eq('user_id',user.id).order('name'),
-      getFocusGroupLookup()
+    const [managed, custom] = await Promise.all([
+      supabase.from('exercise_catalog').select('id,name,category,primary_muscles,secondary_muscles,movement_pattern,stability,execution,exercise_type,equipment').order('category').order('name'),
+      supabase.from('user_exercises').select('id,name,primary_muscles,secondary_muscles,archived_at').eq('user_id',user.id).order('name')
     ]);
     if (managed.error) throw managed.error;
     if (custom.error) throw custom.error;
-    return {
-      managed:(managed.data||[]).map(row=>exerciseWithFocusNames(row,focusGroups)),
-      custom:(custom.data||[]).map(row=>exerciseWithFocusNames(row,focusGroups))
-    };
+    return { managed: managed.data || [], custom: custom.data || [] };
   }
   async function createCustomExercise(payload) {
     const {data:{user},error:userError}=await supabase.auth.getUser();
     if(userError||!user) throw userError||new Error('Sign in to save custom exercises.');
-    const lookup=await getFocusGroupLookup();
-    const {data,error}=await supabase.from('user_exercises').insert({
-      user_id:user.id,name:payload.name,
-      primary_focus_group_ids:focusNamesToIds(payload.primaryMuscles,lookup),
-      secondary_focus_group_ids:focusNamesToIds(payload.secondaryMuscles,lookup)
-    }).select().single().abortSignal(AbortSignal.timeout(15000));
-    if(error) throw error; return exerciseWithFocusNames(data,lookup);
+    const {data,error}=await supabase.from('user_exercises').insert({user_id:user.id,name:payload.name,primary_muscles:payload.primaryMuscles||[],secondary_muscles:payload.secondaryMuscles||[]}).select().single().abortSignal(AbortSignal.timeout(15000));
+    if(error) throw error; return data;
   }
   async function updateCustomExercise(id,payload) {
-    const lookup=await getFocusGroupLookup();
-    const {data,error}=await supabase.from('user_exercises').update({
-      name:payload.name,
-      primary_focus_group_ids:focusNamesToIds(payload.primaryMuscles,lookup),
-      secondary_focus_group_ids:focusNamesToIds(payload.secondaryMuscles,lookup),
-      updated_at:new Date().toISOString()
-    }).eq('id',id).select().single();
-    if(error) throw error; return exerciseWithFocusNames(data,lookup);
+    const {data,error}=await supabase.from('user_exercises').update({name:payload.name,primary_muscles:payload.primaryMuscles||[],secondary_muscles:payload.secondaryMuscles||[],updated_at:new Date().toISOString()}).eq('id',id).select().single();
+    if(error) throw error; return data;
   }
   async function archiveCustomExercise(id) {
     const {data,error}=await supabase.from('user_exercises').update({archived_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('id',id).select().single();
