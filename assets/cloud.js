@@ -64,7 +64,7 @@
 
   async function loadExerciseData(user) {
     const [managed, custom] = await Promise.all([
-      supabase.from('exercise_catalog').select('id,name,category,primary_muscles,secondary_muscles').order('category').order('name'),
+      supabase.from('exercise_catalog').select('id,name,category,primary_muscles,secondary_muscles,movement_pattern,stability,execution,exercise_type,equipment').order('category').order('name'),
       supabase.from('user_exercises').select('id,name,primary_muscles,secondary_muscles,archived_at').eq('user_id',user.id).order('name')
     ]);
     if (managed.error) throw managed.error;
