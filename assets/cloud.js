@@ -50,11 +50,9 @@
     return data && Array.isArray(data.programs) && Array.isArray(data.history);
   }
 
-  async function loadCloud(user) {
-    const { data, error } = await supabase.from('forge_user_data').select('app_data,updated_at').eq('user_id', user.id).maybeSingle();
-    if (error) throw error;
-    return data;
-  }
+  // Normalized tables are the authoritative cloud store. The legacy
+  // forge_user_data JSONB row is retained in Supabase as a historical recovery
+  // copy, but the app no longer reads from or writes to it.
   function workoutFocusValues(workout) {
     const value = workout?.focus_groups ?? workout?.focus;
     if (Array.isArray(value)) return value.map(x => String(x).trim()).filter(Boolean);
@@ -98,18 +96,12 @@
   }
 
   async function saveCloud(user, appData) {
-    // Write the normalized records first. The JSONB row remains a recovery copy
-    // until normalized reads have passed round-trip verification.
     const { data: normalizedResult, error: normalizedError } = await supabase.rpc(
       'forge_sync_normalized',
       { p_app_data: appData }
     );
     if (normalizedError) throw normalizedError;
     if (!normalizedResult?.ok) throw new Error('Normalized workout sync did not confirm success.');
-    const { error } = await supabase.from('forge_user_data').upsert({
-      user_id: user.id, app_data: appData, updated_at: new Date().toISOString()
-    }, { onConflict: 'user_id' });
-    if (error) throw error;
   }
 
   async function loadExerciseData(user) {
@@ -280,54 +272,14 @@
   }
 
   async function resolveInitialData(user) {
-    const local = getLocalData();
-    const cloud = await loadCloud(user);
-    // Exercise the normalized read path on every authenticated load. Do not
-    // switch the UI over until unresolved legacy references and full-state
-    // parity are both zero; this prevents silent loss during migration.
     const normalized = await loadNormalizedSnapshot(user);
-    const legacyCounts = {
-      programs: (cloud?.app_data?.programs || []).length,
-      workouts: (cloud?.app_data?.programs || []).reduce((n,p) => n + (p.workouts || []).length, 0),
-      workoutExercises: (cloud?.app_data?.programs || []).reduce((n,p) => n + (p.workouts || []).reduce((m,w) => m + (w.exercises || []).length, 0), 0),
-      history: cloud?.app_data?.history?.length || 0
-    };
-    const legacyHistorySets = (cloud?.app_data?.history || []).reduce((n, entry) => n + (entry.sets || []).length, 0);
-    const normalizedCounts = {
-      programs: normalized.appData.programs.length,
-      workouts: normalized.appData.programs.reduce((n,p) => n + p.workouts.length, 0),
-      workoutExercises: normalized.appData.programs.reduce((n,p) => n + p.workouts.reduce((m,w) => m + w.exercises.length, 0), 0),
-      history: normalized.appData.history.length,
-      historySets: normalized.appData.history.reduce((n, entry) => n + (entry.sets || []).length, 0),
-      active: normalized.appData.active ? 1 : 0
-    };
-    const legacyFullCounts = {
-      ...legacyCounts,
-      historySets: legacyHistorySets,
-      active: cloud?.app_data?.active ? 1 : 0
-    };
-    const countParity = Object.keys(legacyFullCounts).every(key => legacyFullCounts[key] === normalizedCounts[key]);
-    const normalizedReadSafe = normalized.diagnostics.unresolvedExerciseReferences === 0 && countParity;
-    console.info('[FORGE] Normalized round-trip check', {
-      unresolvedExerciseReferences: normalized.diagnostics.unresolvedExerciseReferences,
-      legacyCounts: legacyFullCounts, normalizedCounts, countParity, normalizedReadSafe
-    });
-    let appData;
-    if (cloud && validAppData(cloud.app_data) && normalizedReadSafe) {
-      // Normalized relational records are now the primary read source.
-      appData = normalized.appData;
-    } else if (cloud && validAppData(cloud.app_data)) {
-      // Keep the JSONB recovery copy as a safe fallback if parity ever regresses.
-      console.warn('[FORGE] Normalized parity check failed; using JSONB recovery copy.');
-      appData = cloud.app_data;
-    } else if (validAppData(local)) {
-      appData = local;
-    } else {
-      appData = { programs: [], history: [], active: null };
+    if (normalized.diagnostics.unresolvedExerciseReferences > 0) {
+      throw new Error(`Normalized data contains ${normalized.diagnostics.unresolvedExerciseReferences} unresolved exercise references.`);
     }
-    if (removeLegacyStarterProgram(appData)) await saveCloud(user, appData);
+    const appData = normalized.appData;
     await loadWorkoutFocusGroups(user, appData);
     setLocalData(appData);
+    console.info('[FORGE] Loaded normalized cloud data', normalized.diagnostics.counts);
     return appData;
   }
 
