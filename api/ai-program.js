@@ -19,12 +19,18 @@ export default async function handler(req, res) {
     const body = req.body || {};
     const catalog = Array.isArray(body.catalog) ? body.catalog.slice(0, 500).map(x => ({
       id: String(x.id || ""), name: String(x.name || "").slice(0, 100),
-      primaryMuscles: x.primary_muscles || x.primaryMuscles || [],
-      secondaryMuscles: x.secondary_muscles || x.secondaryMuscles || []
+      category: x.category || null,
+      primaryMuscles: Array.isArray(x.primary_muscles || x.primaryMuscles) ? (x.primary_muscles || x.primaryMuscles) : [],
+      secondaryMuscles: Array.isArray(x.secondary_muscles || x.secondaryMuscles) ? (x.secondary_muscles || x.secondaryMuscles) : [],
+      movementPattern: x.movement_pattern || x.movementPattern || null,
+      stability: x.stability !== null && x.stability !== undefined && Number.isFinite(Number(x.stability)) ? Number(x.stability) : null,
+      execution: x.execution || null,
+      exerciseType: x.exercise_type || x.exerciseType || null,
+      equipment: x.equipment || null
     })).filter(x => x.name) : [];
     if (!catalog.length) return res.status(400).json({ error: "The exercise catalog is empty. Please reload FORGE and try again." });
 
-    const common = "Design evidence-informed resistance-training programming. Use ONLY exercises from the supplied catalog, preserving exact exercise names. Respect the user's equipment and limitations. Balance weekly muscle volume, recovery, movement patterns, and session duration. Avoid redundant exercises and excessive overlap. Include primary and secondary muscle groups from the catalog. Return valid JSON only.";
+    const common = "Design evidence-informed resistance-training programming. Use ONLY exercises from the supplied catalog, preserving exact exercise names. Respect the user's equipment and limitations. Balance weekly muscle volume, recovery, movement patterns, and session duration. Avoid redundant exercises and excessive overlap. Prioritize catalog metadata for managed exercises: movementPattern (Push/Pull/Squat/Hinge; null means unclassified and must not be guessed), stability (1-3), execution (Bilateral/Unilateral), exerciseType (Compound/Isolation), equipment (Barbell/Dumbbell/Cable/Machine/Bodyweight), plus primaryMuscles and secondaryMuscles. Use movement patterns to distribute movement coverage, stability to vary support and demand appropriately, execution to balance bilateral and unilateral work, exercise type to balance compound and isolation volume, and equipment to honor limitations and provide practical variety. Do not invent metadata for custom exercises; their focus groups are the reliable classification. Return valid JSON only.";
     let prompt;
     if (body.action === "generate") {
       const intake = body.intake || {};
