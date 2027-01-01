@@ -65,7 +65,7 @@
   async function loadExerciseData(user) {
     const [managed, custom] = await Promise.all([
       supabase.from('exercise_catalog').select('id,name,category,primary_muscles,secondary_muscles').order('category').order('name'),
-      supabase.from('user_exercises').select('id,name,primary_muscles,secondary_muscles').eq('user_id',user.id).order('name')
+      supabase.from('user_exercises').select('id,name,primary_muscles,secondary_muscles,archived_at').eq('user_id',user.id).order('name')
     ]);
     if (managed.error) throw managed.error;
     if (custom.error) throw custom.error;
@@ -81,9 +81,13 @@
     const {data,error}=await supabase.from('user_exercises').update({name:payload.name,primary_muscles:payload.primaryMuscles||[],secondary_muscles:payload.secondaryMuscles||[],updated_at:new Date().toISOString()}).eq('id',id).select().single();
     if(error) throw error; return data;
   }
-  async function deleteCustomExercise(id) {
-    const {error}=await supabase.from('user_exercises').delete().eq('id',id);
-    if(error) throw error;
+  async function archiveCustomExercise(id) {
+    const {data,error}=await supabase.from('user_exercises').update({archived_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('id',id).select().single();
+    if(error) throw error; return data;
+  }
+  async function restoreCustomExercise(id) {
+    const {data,error}=await supabase.from('user_exercises').update({archived_at:null,updated_at:new Date().toISOString()}).eq('id',id).select().single();
+    if(error) throw error; return data;
   }
   async function updateAccount(payload) {
     const updates={};
@@ -248,7 +252,8 @@
   window.forgeLoadExercises = async function() { const {data:{user},error}=await supabase.auth.getUser(); if(error||!user) throw error||new Error('Sign in required'); return loadExerciseData(user); };
   window.forgeCreateCustomExercise = createCustomExercise;
   window.forgeUpdateCustomExercise = updateCustomExercise;
-  window.forgeDeleteCustomExercise = deleteCustomExercise;
+  window.forgeArchiveCustomExercise = archiveCustomExercise;
+  window.forgeRestoreCustomExercise = restoreCustomExercise;
   window.forgeUpdateAccount = updateAccount;
   window.forgeCloudUser = async function() {
     const {data:{user}} = await supabase.auth.getUser();
