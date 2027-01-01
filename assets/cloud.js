@@ -1,4 +1,4 @@
-/* FORGE Cloud Sync — Supabase Auth + per-user JSONB backup */
+/* FORGE Cloud Sync — Supabase Auth + normalized relational storage */
 (() => {
   const SUPABASE_URL = 'https://qsrvwhffgmkdarixdfsv.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_6cGFWOe0xSpxlnYneRddDA_WCPcY1Ql';
@@ -60,41 +60,6 @@
     return [];
   }
 
-  async function syncWorkoutFocusGroups(user, appData) {
-    const workouts = (appData?.programs || []).flatMap(program =>
-      (program.workouts || []).map(workout => ({
-        legacy_id: String(workout.id),
-        focus_groups: workoutFocusValues(workout)
-      })).filter(workout => workout.legacy_id && workout.legacy_id !== 'undefined')
-    );
-    if (!workouts.length) return;
-    for (const workout of workouts) {
-      const { error } = await supabase.from('workouts')
-        .update({ focus_groups: workout.focus_groups, updated_at: new Date().toISOString() })
-        .eq('user_id', user.id)
-        .eq('legacy_id', workout.legacy_id);
-      if (error) throw error;
-    }
-  }
-
-  async function loadWorkoutFocusGroups(user, appData) {
-    const { data, error } = await supabase.from('workouts')
-      .select('legacy_id,focus_groups')
-      .eq('user_id', user.id);
-    if (error) throw error;
-    const byId = new Map((data || []).map(row => [row.legacy_id, row.focus_groups || []]));
-    for (const program of appData?.programs || []) {
-      for (const workout of program.workouts || []) {
-        if (byId.has(String(workout.id))) {
-          workout.focus_groups = byId.get(String(workout.id));
-          // Keep the existing UI contract while the rest of the app is migrated.
-          workout.focus = workout.focus_groups;
-        }
-      }
-    }
-    return appData;
-  }
-
   async function saveCloud(user, appData) {
     const { data: normalizedResult, error: normalizedError } = await supabase.rpc(
       'forge_sync_normalized',
@@ -139,21 +104,7 @@
     if(error) throw error; return data.user;
   }
 
-  function removeLegacyStarterProgram(appData) {
-    if (!validAppData(appData) || appData.history.length || appData.active) return false;
-    // Older builds seeded this exact sample program into local storage.
-    const starter = appData.programs.length === 1
-      && appData.programs[0]?.id === 'p1'
-      && appData.programs[0]?.name === 'My First Training';
-    if (!starter) return false;
-    appData.programs = [];
-    return true;
-  }
-
-
-  // Read the normalized relational records as a separate read path. The legacy
-  // JSONB payload remains authoritative until every legacy exercise reference
-  // can be resolved and the reconstructed state passes parity checks.
+  // Reconstruct the app state directly from normalized relational records.
   async function loadNormalizedSnapshot(user) {
     const requests = await Promise.all([
       supabase.from('programs').select('id,legacy_id,name,ai_generated,ai_rationale,ai_intake,sort_order').eq('user_id', user.id).order('sort_order'),
@@ -277,7 +228,6 @@
       throw new Error(`Normalized data contains ${normalized.diagnostics.unresolvedExerciseReferences} unresolved exercise references.`);
     }
     const appData = normalized.appData;
-    await loadWorkoutFocusGroups(user, appData);
     setLocalData(appData);
     console.info('[FORGE] Loaded normalized cloud data', normalized.diagnostics.counts);
     return appData;
