@@ -97,23 +97,14 @@
     if(error) throw error; return data.user;
   }
 
-  function ensureFourDayProgram(appData) {
-    if (!validAppData(appData)) return false;
-    if (appData.programs.some(p => p.name === '4-Day Split')) return false;
-    const id = 'p4day' + Date.now();
-    const plan = [
-      {name:'Chest / Triceps',focus:['Chest','Arms'],items:[['Barbell Bench Press',3,'6–8',120],['Incline Dumbbell Press',3,'8–10',90],['Cable Chest Fly',2,'12–15',60],['Rope Pushdown',3,'10–12',60],['Overhead Cable Triceps Extension',2,'12–15',60]]},
-      {name:'Back / Biceps',focus:['Back','Arms'],items:[['Lat Pulldown',3,'8–10',90],['Chest-Supported Row',3,'8–10',90],['Single-Arm Cable Row',2,'10–12',75],['EZ Bar Curl',3,'8–12',60],['Incline Dumbbell Curl',2,'10–12',60]]},
-      {name:'Legs',focus:['Legs'],items:[['Back Squat',3,'6–8',150],['Romanian Deadlift',3,'8–10',120],['Leg Press',3,'10–12',90],['Seated Leg Curl',3,'10–12',75],['Leg Extension',2,'12–15',60],['Standing Calf Raise',3,'10–15',60],['Cable Crunch',3,'12–15',60]]},
-      {name:'Shoulders / Arms',focus:['Shoulders','Arms'],items:[['Seated Dumbbell Shoulder Press',3,'8–10',90],['Dumbbell Lateral Raise',3,'12–15',60],['Reverse Pec Deck',3,'12–15',60],['Cable Curl',3,'10–12',60],['Hammer Curl',2,'10–12',60],['Overhead Cable Triceps Extension',3,'10–12',60],['Rope Pushdown',2,'12–15',60]]}
-    ];
-    appData.programs.push({
-      id, name:'4-Day Split',
-      workouts:plan.map((w,i)=>({
-        id:id+'-w'+(i+1),name:w.name,focus:w.focus,
-        exercises:w.items.map((e,j)=>({id:id+'-e'+(i+1)+'-'+(j+1),name:e[0],sets:e[1],reps:e[2],last:'—',rest:e[3]}))
-      }))
-    });
+  function removeLegacyStarterProgram(appData) {
+    if (!validAppData(appData) || appData.history.length || appData.active) return false;
+    // Older builds seeded this exact sample program into local storage.
+    const starter = appData.programs.length === 1
+      && appData.programs[0]?.id === 'p1'
+      && appData.programs[0]?.name === 'My First Training';
+    if (!starter) return false;
+    appData.programs = [];
     return true;
   }
 
@@ -129,7 +120,7 @@
     } else {
       appData = { programs: [], history: [], active: null };
     }
-    if (ensureFourDayProgram(appData)) await saveCloud(user, appData);
+    if (removeLegacyStarterProgram(appData)) await saveCloud(user, appData);
     setLocalData(appData);
     return appData;
   }
