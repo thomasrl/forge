@@ -161,7 +161,7 @@
       signUp.addEventListener('click', async () => {
         if (busy) return; busy = true; signIn.disabled = signUp.disabled = true;
         try {
-          const {data,error} = await supabase.auth.signUp({email:email.value.trim(),password:password.value});
+          const {data,error} = await supabase.auth.signUp({email:email.value.trim(),password:password.value,options:{emailRedirectTo:window.location.origin}});
           if (error) throw error;
           if (data.session) showMessage(message,'Account created. Loading FORGE…');
           else showMessage(message,'Check your email to confirm your account, then return here to sign in.');
