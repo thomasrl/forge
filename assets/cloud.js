@@ -292,20 +292,33 @@
       workoutExercises: (cloud?.app_data?.programs || []).reduce((n,p) => n + (p.workouts || []).reduce((m,w) => m + (w.exercises || []).length, 0), 0),
       history: cloud?.app_data?.history?.length || 0
     };
+    const legacyHistorySets = (cloud?.app_data?.history || []).reduce((n, entry) => n + (entry.sets || []).length, 0);
     const normalizedCounts = {
       programs: normalized.appData.programs.length,
       workouts: normalized.appData.programs.reduce((n,p) => n + p.workouts.length, 0),
       workoutExercises: normalized.appData.programs.reduce((n,p) => n + p.workouts.reduce((m,w) => m + w.exercises.length, 0), 0),
-      history: normalized.appData.history.length
+      history: normalized.appData.history.length,
+      historySets: normalized.appData.history.reduce((n, entry) => n + (entry.sets || []).length, 0),
+      active: normalized.appData.active ? 1 : 0
     };
+    const legacyFullCounts = {
+      ...legacyCounts,
+      historySets: legacyHistorySets,
+      active: cloud?.app_data?.active ? 1 : 0
+    };
+    const countParity = Object.keys(legacyFullCounts).every(key => legacyFullCounts[key] === normalizedCounts[key]);
+    const normalizedReadSafe = normalized.diagnostics.unresolvedExerciseReferences === 0 && countParity;
     console.info('[FORGE] Normalized round-trip check', {
       unresolvedExerciseReferences: normalized.diagnostics.unresolvedExerciseReferences,
-      legacyCounts, normalizedCounts,
-      countParity: Object.keys(legacyCounts).every(key => legacyCounts[key] === normalizedCounts[key])
+      legacyCounts: legacyFullCounts, normalizedCounts, countParity, normalizedReadSafe
     });
     let appData;
-    if (cloud && validAppData(cloud.app_data)) {
-      // If a cloud record already exists, use it as the authoritative copy.
+    if (cloud && validAppData(cloud.app_data) && normalizedReadSafe) {
+      // Normalized relational records are now the primary read source.
+      appData = normalized.appData;
+    } else if (cloud && validAppData(cloud.app_data)) {
+      // Keep the JSONB recovery copy as a safe fallback if parity ever regresses.
+      console.warn('[FORGE] Normalized parity check failed; using JSONB recovery copy.');
       appData = cloud.app_data;
     } else if (validAppData(local)) {
       appData = local;
