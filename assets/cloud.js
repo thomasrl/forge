@@ -98,8 +98,14 @@
   }
 
   async function saveCloud(user, appData) {
-    // Normalized workout focus is persisted independently of the legacy recovery copy.
-    await syncWorkoutFocusGroups(user, appData);
+    // Write the normalized records first. The JSONB row remains a recovery copy
+    // until normalized reads have passed round-trip verification.
+    const { data: normalizedResult, error: normalizedError } = await supabase.rpc(
+      'forge_sync_normalized',
+      { p_app_data: appData }
+    );
+    if (normalizedError) throw normalizedError;
+    if (!normalizedResult?.ok) throw new Error('Normalized workout sync did not confirm success.');
     const { error } = await supabase.from('forge_user_data').upsert({
       user_id: user.id, app_data: appData, updated_at: new Date().toISOString()
     }, { onConflict: 'user_id' });
