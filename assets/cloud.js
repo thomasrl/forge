@@ -55,7 +55,51 @@
     if (error) throw error;
     return data;
   }
+  function workoutFocusValues(workout) {
+    const value = workout?.focus_groups ?? workout?.focus;
+    if (Array.isArray(value)) return value.map(x => String(x).trim()).filter(Boolean);
+    if (typeof value === 'string' && value.trim()) return [value.trim()];
+    return [];
+  }
+
+  async function syncWorkoutFocusGroups(user, appData) {
+    const workouts = (appData?.programs || []).flatMap(program =>
+      (program.workouts || []).map(workout => ({
+        legacy_id: String(workout.id),
+        focus_groups: workoutFocusValues(workout)
+      })).filter(workout => workout.legacy_id && workout.legacy_id !== 'undefined')
+    );
+    if (!workouts.length) return;
+    for (const workout of workouts) {
+      const { error } = await supabase.from('workouts')
+        .update({ focus_groups: workout.focus_groups, updated_at: new Date().toISOString() })
+        .eq('user_id', user.id)
+        .eq('legacy_id', workout.legacy_id);
+      if (error) throw error;
+    }
+  }
+
+  async function loadWorkoutFocusGroups(user, appData) {
+    const { data, error } = await supabase.from('workouts')
+      .select('legacy_id,focus_groups')
+      .eq('user_id', user.id);
+    if (error) throw error;
+    const byId = new Map((data || []).map(row => [row.legacy_id, row.focus_groups || []]));
+    for (const program of appData?.programs || []) {
+      for (const workout of program.workouts || []) {
+        if (byId.has(String(workout.id))) {
+          workout.focus_groups = byId.get(String(workout.id));
+          // Keep the existing UI contract while the rest of the app is migrated.
+          workout.focus = workout.focus_groups;
+        }
+      }
+    }
+    return appData;
+  }
+
   async function saveCloud(user, appData) {
+    // Normalized workout focus is persisted independently of the legacy recovery copy.
+    await syncWorkoutFocusGroups(user, appData);
     const { error } = await supabase.from('forge_user_data').upsert({
       user_id: user.id, app_data: appData, updated_at: new Date().toISOString()
     }, { onConflict: 'user_id' });
@@ -121,6 +165,7 @@
       appData = { programs: [], history: [], active: null };
     }
     if (removeLegacyStarterProgram(appData)) await saveCloud(user, appData);
+    await loadWorkoutFocusGroups(user, appData);
     setLocalData(appData);
     return appData;
   }
