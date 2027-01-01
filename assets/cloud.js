@@ -74,7 +74,7 @@
   async function createCustomExercise(payload) {
     const {data:{user},error:userError}=await supabase.auth.getUser();
     if(userError||!user) throw userError||new Error('Sign in to save custom exercises.');
-    const {data,error}=await supabase.from('user_exercises').insert({user_id:user.id,name:payload.name,primary_muscles:payload.primaryMuscles||[],secondary_muscles:payload.secondaryMuscles||[]}).select().single();
+    const {data,error}=await supabase.from('user_exercises').insert({user_id:user.id,name:payload.name,primary_muscles:payload.primaryMuscles||[],secondary_muscles:payload.secondaryMuscles||[]}).select().single().abortSignal(AbortSignal.timeout(15000));
     if(error) throw error; return data;
   }
   async function updateCustomExercise(id,payload) {
