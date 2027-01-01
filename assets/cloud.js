@@ -178,14 +178,96 @@
     const [programs, workouts, workoutExercises, sessions, sessionExercises, sessionSets, managedExercises, customExercises] = requests.map(result => result.data || []);
     const managedById = new Map(managedExercises.map(row => [row.id, row]));
     const customById = new Map(customExercises.map(row => [row.id, row]));
-    const exerciseRefs = [...workoutExercises, ...sessionExercises];
-    const unresolved = exerciseRefs.filter(row =>
-      row.exercise_catalog_id ? !managedById.has(row.exercise_catalog_id) :
-      row.user_exercise_id ? !customById.has(row.user_exercise_id) : true
-    );
+    const resolveExercise = row => {
+      const custom = row.user_exercise_id ? customById.get(row.user_exercise_id) : null;
+      const managed = row.exercise_catalog_id ? managedById.get(row.exercise_catalog_id) : null;
+      const source = custom || managed;
+      if (!source) return null;
+      return {
+        source, catalogId: source.id, exerciseType: custom ? 'custom' : 'managed',
+        primaryMuscles: source.primary_muscles || [], secondaryMuscles: source.secondary_muscles || []
+      };
+    };
+    const unresolved = [...workoutExercises, ...sessionExercises].filter(row => !resolveExercise(row));
+    const workoutsByProgram = new Map();
+    for (const workout of workouts) {
+      const list = workoutsByProgram.get(workout.program_id) || [];
+      list.push({
+        id: workout.legacy_id, name: workout.name,
+        focus: workout.focus_groups || [], focus_groups: workout.focus_groups || [],
+        exercises: workoutExercises.filter(row => row.workout_id === workout.id)
+          .sort((a,b) => (a.sort_order || 0) - (b.sort_order || 0))
+          .map(row => {
+            const resolved = resolveExercise(row);
+            if (!resolved) return null;
+            return {
+              id: row.legacy_id, name: resolved.source.name,
+              sets: row.prescribed_sets, reps: row.prescribed_reps,
+              last: row.previous_weight == null ? '—' : String(row.previous_weight),
+              rest: row.rest_seconds, exerciseType: resolved.exerciseType,
+              catalogId: resolved.catalogId,
+              primaryMuscles: resolved.primaryMuscles,
+              secondaryMuscles: resolved.secondaryMuscles
+            };
+          }).filter(Boolean)
+      });
+      workoutsByProgram.set(workout.program_id, list);
+    }
+    const normalizedPrograms = programs.map(program => ({
+      id: program.legacy_id, name: program.name,
+      workouts: (workoutsByProgram.get(program.id) || []).sort((a,b) => {
+        const wa = workouts.find(x => x.legacy_id === a.id);
+        const wb = workouts.find(x => x.legacy_id === b.id);
+        return (wa?.sort_order || 0) - (wb?.sort_order || 0);
+      }),
+      ...(program.ai_generated ? { aiGenerated: true } : {}),
+      ...(program.ai_rationale ? { aiRationale: program.ai_rationale } : {}),
+      ...(program.ai_intake ? { aiIntake: program.ai_intake } : {})
+    }));
+    const sessionExerciseById = new Map(sessionExercises.map(row => [row.id, row]));
+    const setsByExercise = new Map();
+    for (const set of sessionSets) {
+      const list = setsByExercise.get(set.session_exercise_id) || [];
+      list.push(set);
+      setsByExercise.set(set.session_exercise_id, list);
+    }
+    const history = sessions.filter(session => session.status === 'completed')
+      .sort((a,b) => {
+        const ai = Number(String(a.legacy_id || '').split(':')[1]) || 0;
+        const bi = Number(String(b.legacy_id || '').split(':')[1]) || 0;
+        return ai - bi;
+      }).map(session => {
+        const rows = sessionExercises.filter(row => row.session_id === session.id)
+          .sort((a,b) => (a.sort_order || 0) - (b.sort_order || 0));
+        const flatSets = rows.flatMap(row => {
+          const resolved = resolveExercise(row);
+          if (!resolved) return [];
+          return (setsByExercise.get(row.id) || []).filter(set => set.completed !== false)
+            .sort((a,b) => a.set_number - b.set_number)
+            .map(set => ({
+              exercise: resolved.source.name, catalogId: resolved.catalogId,
+              weight: set.weight == null ? '' : String(set.weight),
+              reps: set.reps == null ? '' : set.reps,
+              ...(resolved.source.archived_at ? { archived: true } : {})
+            }));
+        });
+        const started = session.started_at ? new Date(session.started_at).getTime() : null;
+        const completedAt = session.completed_at ? new Date(session.completed_at).getTime() : started;
+        const linkedWorkout = workouts.find(row => row.id === session.workout_id);
+        return {
+          name: session.workout_name_snapshot,
+          workoutId: linkedWorkout?.legacy_id || null,
+          date: completedAt, sets: flatSets, started,
+          duration: session.duration_seconds ?? (started != null && completedAt != null ? Math.max(0, Math.floor((completedAt-started)/1000)) : 0),
+          completed: true
+        };
+      });
+    const activeSession = sessions.find(session => session.status === 'in_progress' && session.legacy_id === 'active');
+    const active = activeSession?.session_metadata && Object.keys(activeSession.session_metadata).length
+      ? activeSession.session_metadata : null;
+    const appData = { programs: normalizedPrograms, history, active };
     return {
-      programs, workouts, workoutExercises, sessions, sessionExercises, sessionSets,
-      managedExercises, customExercises,
+      appData,
       diagnostics: {
         unresolvedExerciseReferences: unresolved.length,
         counts: {
@@ -204,7 +286,23 @@
     // switch the UI over until unresolved legacy references and full-state
     // parity are both zero; this prevents silent loss during migration.
     const normalized = await loadNormalizedSnapshot(user);
-    console.info('[FORGE] Normalized read check', normalized.diagnostics);
+    const legacyCounts = {
+      programs: (cloud?.app_data?.programs || []).length,
+      workouts: (cloud?.app_data?.programs || []).reduce((n,p) => n + (p.workouts || []).length, 0),
+      workoutExercises: (cloud?.app_data?.programs || []).reduce((n,p) => n + (p.workouts || []).reduce((m,w) => m + (w.exercises || []).length, 0), 0),
+      history: cloud?.app_data?.history?.length || 0
+    };
+    const normalizedCounts = {
+      programs: normalized.appData.programs.length,
+      workouts: normalized.appData.programs.reduce((n,p) => n + p.workouts.length, 0),
+      workoutExercises: normalized.appData.programs.reduce((n,p) => n + p.workouts.reduce((m,w) => m + w.exercises.length, 0), 0),
+      history: normalized.appData.history.length
+    };
+    console.info('[FORGE] Normalized round-trip check', {
+      unresolvedExerciseReferences: normalized.diagnostics.unresolvedExerciseReferences,
+      legacyCounts, normalizedCounts,
+      countParity: Object.keys(legacyCounts).every(key => legacyCounts[key] === normalizedCounts[key])
+    });
     let appData;
     if (cloud && validAppData(cloud.app_data)) {
       // If a cloud record already exists, use it as the authoritative copy.
