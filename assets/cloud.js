@@ -237,7 +237,9 @@
   }
 
   // App asks for an explicit flush when a durable mutation occurs.
-  window.forgeGetAccessToken = async function() { const {data:{session},error}=await supabase.auth.getSession(); if(error||!session?.access_token) throw error||new Error('Sign in to use AI features.'); return session.access_token; };\n\n  window.forgeCloudSave = async function(appData) {
+  window.forgeGetAccessToken = async function() { const {data:{session},error}=await supabase.auth.getSession(); if(error||!session?.access_token) throw error||new Error('Sign in to use AI features.'); return session.access_token; };
+
+  window.forgeCloudSave = async function(appData) {
     const {data:{session}} = await supabase.auth.getSession();
     if (!session?.user) throw new Error('Sign in to save your FORGE data.');
     await saveCloud(session.user, appData);
