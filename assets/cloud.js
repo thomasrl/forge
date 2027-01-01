@@ -158,9 +158,53 @@
     return true;
   }
 
+
+  // Read the normalized relational records as a separate read path. The legacy
+  // JSONB payload remains authoritative until every legacy exercise reference
+  // can be resolved and the reconstructed state passes parity checks.
+  async function loadNormalizedSnapshot(user) {
+    const requests = await Promise.all([
+      supabase.from('programs').select('id,legacy_id,name,ai_generated,ai_rationale,ai_intake,sort_order').eq('user_id', user.id).order('sort_order'),
+      supabase.from('workouts').select('id,program_id,legacy_id,name,focus_groups,sort_order').eq('user_id', user.id).order('sort_order'),
+      supabase.from('workout_exercises').select('id,workout_id,legacy_id,exercise_catalog_id,user_exercise_id,prescribed_sets,prescribed_reps,previous_weight,rest_seconds,sort_order').eq('user_id', user.id).order('sort_order'),
+      supabase.from('workout_sessions').select('id,legacy_id,workout_id,workout_name_snapshot,status,started_at,completed_at,duration_seconds,session_metadata,rest_duration_seconds,open_exercise_legacy_id').eq('user_id', user.id).order('created_at'),
+      supabase.from('session_exercises').select('id,session_id,legacy_id,exercise_catalog_id,user_exercise_id,sort_order').eq('user_id', user.id).order('sort_order'),
+      supabase.from('session_sets').select('id,session_exercise_id,set_number,weight,reps,completed,logged_at').eq('user_id', user.id).order('set_number'),
+      supabase.from('exercise_catalog').select('id,name,category,primary_muscles,secondary_muscles,exercise_type,equipment,movement_pattern,stability,execution'),
+      supabase.from('user_exercises').select('id,user_id,name,category,primary_muscles,secondary_muscles,exercise_type,equipment,movement_pattern,stability,execution,archived_at').eq('user_id', user.id)
+    ]);
+    const failed = requests.find(result => result.error);
+    if (failed) throw failed.error;
+    const [programs, workouts, workoutExercises, sessions, sessionExercises, sessionSets, managedExercises, customExercises] = requests.map(result => result.data || []);
+    const managedById = new Map(managedExercises.map(row => [row.id, row]));
+    const customById = new Map(customExercises.map(row => [row.id, row]));
+    const exerciseRefs = [...workoutExercises, ...sessionExercises];
+    const unresolved = exerciseRefs.filter(row =>
+      row.exercise_catalog_id ? !managedById.has(row.exercise_catalog_id) :
+      row.user_exercise_id ? !customById.has(row.user_exercise_id) : true
+    );
+    return {
+      programs, workouts, workoutExercises, sessions, sessionExercises, sessionSets,
+      managedExercises, customExercises,
+      diagnostics: {
+        unresolvedExerciseReferences: unresolved.length,
+        counts: {
+          programs: programs.length, workouts: workouts.length,
+          workoutExercises: workoutExercises.length, sessions: sessions.length,
+          sessionExercises: sessionExercises.length, sessionSets: sessionSets.length
+        }
+      }
+    };
+  }
+
   async function resolveInitialData(user) {
     const local = getLocalData();
     const cloud = await loadCloud(user);
+    // Exercise the normalized read path on every authenticated load. Do not
+    // switch the UI over until unresolved legacy references and full-state
+    // parity are both zero; this prevents silent loss during migration.
+    const normalized = await loadNormalizedSnapshot(user);
+    console.info('[FORGE] Normalized read check', normalized.diagnostics);
     let appData;
     if (cloud && validAppData(cloud.app_data)) {
       // If a cloud record already exists, use it as the authoritative copy.
